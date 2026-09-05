@@ -1,0 +1,141 @@
+// Schema do TOTVS Atende — plataforma de atendimento comercial (estilo Blip/WhatsApp)
+// Banco: PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Colaborador / atendente da equipe de vendas
+model User {
+  id            String         @id @default(cuid())
+  name          String
+  email         String         @unique
+  passwordHash  String
+  role          UserRole       @default(AGENT)
+  avatarColor   String         @default("#E6357A")
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  conversations Conversation[]
+  messages      Message[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN   // gestor comercial
+  AGENT   // atendente / vendedor
+}
+
+// Contato / lead / cliente do outro lado do WhatsApp
+model Contact {
+  id            String         @id @default(cuid())
+  name          String
+  phone         String         @unique
+  company       String?
+  email         String?
+  tags          String[]       @default([])
+  avatarColor   String         @default("#1B2A4A")
+  createdAt     DateTime       @default(now())
+
+  conversations Conversation[]
+
+  @@map("contacts")
+}
+
+// Conversa / chamado
+model Conversation {
+  id             String              @id @default(cuid())
+  contactId      String
+  contact        Contact             @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  assigneeId     String?
+  assignee       User?               @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  status         ConversationStatus  @default(OPEN)
+  priority       Priority            @default(MEDIUM)
+  channel        String              @default("whatsapp")
+  subject        String?
+
+  // Dados de encerramento do atendimento
+  resolutionNote String?             // descrição/observações do encerramento (opcional)
+  closedAt       DateTime?
+
+  // Resumo de sentimento agregado da conversa (calculado pela camada de IA/mock)
+  sentiment      Sentiment           @default(NEUTRAL)
+  sentimentScore Float               @default(0) // -1 (muito negativo) .. 1 (muito positivo)
+
+  lastMessageAt  DateTime            @default(now())
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  messages       Message[]
+
+  @@index([status])
+  @@index([assigneeId])
+  @@index([lastMessageAt])
+  @@map("conversations")
+}
+
+enum ConversationStatus {
+  OPEN        // aberto / aguardando
+  PENDING     // aguardando cliente
+  RESOLVED    // resolvido
+  CLOSED      // encerrado
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+// Mensagem individual
+model Message {
+  id             String        @id @default(cuid())
+  conversationId String
+  conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  // Se authorId for nulo, a mensagem veio do contato (inbound). Caso contrário é do atendente (outbound).
+  authorId       String?
+  author         User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  direction      Direction
+
+  // Tipo da mensagem e anexo (áudio/foto). Para mídia, mediaUrl guarda um data URL (base64).
+  type           MessageType   @default(TEXT)
+  mediaUrl       String?
+
+  body           String
+  createdAt      DateTime      @default(now())
+  readAt         DateTime?
+
+  // Análise de sentimento por mensagem (mock hoje, IA no futuro)
+  sentiment      Sentiment     @default(NEUTRAL)
+  sentimentScore Float         @default(0)
+
+  @@index([conversationId])
+  @@map("messages")
+}
+
+enum Direction {
+  INBOUND   // do cliente para a empresa
+  OUTBOUND  // da empresa para o cliente
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  AUDIO
+}
+
+enum Sentiment {
+  POSITIVE
+  NEUTRAL
+  NEGATIVE
+}
